@@ -1,0 +1,14 @@
+FSharp.Core
+
+Aardvark.Application.Slim
+Aardvark.Application.Slim.GL
+
+Aardvark.Rendering.Text
+
+Aardvark.Service
+Aardvark.UI
+Aardvark.UI.Primitives
+Adaptify.Core
+Aardium
+
+Aardvark.Physics.Sky
