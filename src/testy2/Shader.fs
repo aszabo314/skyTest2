@@ -17,6 +17,12 @@ module Shaders =
         [<Position>]        pos     : V4d
         [<TexCoord>]        tc      : V2d
     }
+    type VertexWithUV = {
+        [<Position>]        pos     : V4d
+        [<TexCoord>]        tc      : V2d
+        [<SourceVertexIndex>] svi   : int
+        [<VertexId>]        vi      : int
+    }
     type UniformScope with
         member x.SunSize : float = x?SunSize
         member x.SunDirection : V3d = x?SunDirection
@@ -71,7 +77,6 @@ module Shaders =
                 tc = coord
             }
         }
-        
     let vsSky (v : VertexSky) =
         vertex {
             let viewDir = (uniform.ProjTrafoInv * v.pos).XY
@@ -93,14 +98,14 @@ module Shaders =
     let borderPixelSize = 64.0
     let sunCoronaExponent = 256.0
     
-    let sunSpriteGs () =
+    let sunSpriteGs (v : Point<VertexWithUV>) =
         triangle {
             let viewDir = (uniform.ViewTrafo * V4d(uniform.SunDirection, 0.0)).XYZ
             if viewDir.Z < 0.0 then
                 let proj = V3d(viewDir.X * uniform.ProjTrafo.M00, viewDir.Y * uniform.ProjTrafo.M11, viewDir.Z * uniform.ProjTrafo.M22)
                 let projDir = proj.XY / proj.Z
                 let borderSize = borderPixelSize / V2d(uniform.ViewportSize)
-                let extendOffset = (2.0 * uniform.SunSize / uniform.CameraFov + borderSize) * 1.2
+                let extendOffset = (2.0 * uniform.SunSize / uniform.CameraFov + borderSize) * 1.2 
 
                 for i in 0..3 do
                     let x = float (i &&& 0x1) // 0, 1, 0, 1

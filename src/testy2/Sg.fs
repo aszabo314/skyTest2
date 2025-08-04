@@ -74,15 +74,15 @@ module Sg =
                     |> Sg.vertexAttribute DefaultSemantic.Positions (AVal.constant circle)
                     |> Sg.effect [ Shaders.markerEffect] 
                     |> Sg.uniform' "LineWidth" 2.0
-                    |> Sg.uniform' "Color" C4f.Red
+                    |> Sg.uniform' "Color" C4f.White
                 let orientationMarksSg = 
                     DrawCallInfo(8) 
                     |> Sg.render IndexedGeometryMode.LineList
                     |> Sg.vertexAttribute DefaultSemantic.Positions (AVal.constant orientationMarks)
                     |> Sg.effect [ Shaders.markerEffect] 
                     |> Sg.uniform' "LineWidth" 2.0
-                    |> Sg.uniform' "Color" C4f.Red
-                let cfg = { font = Font("Arial"); color = C4b.Red; align = TextAlignment.Center; flipViewDependent = false; renderStyle = RenderStyle.Billboard }
+                    |> Sg.uniform' "Color" C4f.White
+                let cfg = { font = Font("Arial"); color = C4b.White; align = TextAlignment.Center; flipViewDependent = false; renderStyle = RenderStyle.Billboard }
                 let markLabelStr = [| "N"; "O"; "S"; "W" |]
                 let markLabels = 
                     markLabelStr 
@@ -230,14 +230,14 @@ module Sg =
             let sgSky = 
                 [ 
                     SkyInfo.skyInfoSg geoInfoSunPosition geoInfoMoonPosition lightPollution skyInfoTurbidity skyInfoRes skyInfocieType skyInfoSkyType
-                    //SkyInfo.sunSg geoInfoSunPosition skyInfoTurbidity cameraFov spaceVisible
+                    SkyInfo.sunSg geoInfoSunPosition skyInfoTurbidity cameraFov spaceVisible
                     // Moon.sg m.geoInfo m.skyInfo.turbidity cameraFov spaceVisible
                     // Planets.sg m.geoInfo m.planetScale m.starInfo.magBoost cameraFov spaceVisible
                     // starSg
                 ] |> Sg.ofSeq 
             let sgOverlay = 
                 [ 
-                    //SkyInfo.orientationMarkersSg()
+                    SkyInfo.orientationMarkersSg()
                     //starOverlaySg 
                 ] |> Sg.ofSeq
             let quad =
@@ -333,8 +333,11 @@ module Sg =
             |> Sg.shader {
                 do! DefaultSurfaces.trafo
                 do! DefaultSurfaces.vertexColor
-                do! DefaultSurfaces.simpleLighting
+                do! DefaultSurfaces.lighting false
             }
+            |> Sg.uniform "LightLocation" (m.geoInfo |> AVal.map (_.SunPosition >> (fun struct(s, _) -> Sky.V3dFromPhiTheta(s.Phi, s.Theta) * 1000.0)))
+            |> Sg.uniform' "HasSpecularColorTexture" false
+            |> Sg.texture "SpecularColorTexture" DefaultTextures.checkerboard
             
         let viewTrafo = m.cameraState.view |> AVal.map CameraView.viewTrafo
             
