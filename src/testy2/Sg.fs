@@ -72,14 +72,14 @@ module Sg =
                     DrawCallInfo(13) 
                     |> Sg.render IndexedGeometryMode.LineStrip
                     |> Sg.vertexAttribute DefaultSemantic.Positions (AVal.constant circle)
-                    |> Sg.effect [ Shaders.markerEffect] 
+                    |> Sg.effect [ LuiShaders.markerEffect] 
                     |> Sg.uniform' "LineWidth" 2.0
                     |> Sg.uniform' "Color" C4f.White
                 let orientationMarksSg = 
                     DrawCallInfo(8) 
                     |> Sg.render IndexedGeometryMode.LineList
                     |> Sg.vertexAttribute DefaultSemantic.Positions (AVal.constant orientationMarks)
-                    |> Sg.effect [ Shaders.markerEffect] 
+                    |> Sg.effect [ LuiShaders.markerEffect] 
                     |> Sg.uniform' "LineWidth" 2.0
                     |> Sg.uniform' "Color" C4f.White
                 let cfg = { font = Font("Arial"); color = C4b.White; align = TextAlignment.Center; flipViewDependent = false; renderStyle = RenderStyle.Billboard }
@@ -117,7 +117,7 @@ module Sg =
                 let sgSun = 
                     DrawCallInfo(1) 
                     |> Sg.render IndexedGeometryMode.PointList
-                    |> Sg.effect [ Shaders.sunEffect ]
+                    |> Sg.effect [ LuiShaders.sunEffect ]
                     |> Sg.cullMode' CullMode.None
                     |> Sg.uniform "SunColor" sunColor
                     |> Sg.uniform "SunDirection" sunDirection
@@ -197,7 +197,7 @@ module Sg =
                 }
                 let sgBkg = 
                     DrawCallInfo(4) |> Sg.render IndexedGeometryMode.TriangleStrip
-                    |> Sg.effect [ Shaders.skyEffect ]
+                    |> Sg.effect [ LuiShaders.skyEffect ]
                     |> Sg.cullMode' CullMode.None
                     |> Sg.writeBuffers' (Set.ofList [WriteBuffer.Color DefaultSemantic.Colors])
                     |> Sg.texture (Symbol.Create "SkyImage") skyImage
@@ -264,7 +264,7 @@ module Sg =
                 |> RenderTask.renderToColor size   
             let lumInitTask = 
                 quad 
-                |> Sg.effect [ Shaders.lumInitEffect ]
+                |> Sg.effect [ LuiShaders.lumInitEffect ]
                 |> Sg.uniform "SceneTexture" sceneTex
                 |> Aardvark.SceneGraph.RuntimeSgExtensions.Sg.compile runtime lumSig
             let lumAtt =
@@ -282,7 +282,7 @@ module Sg =
                 )
             let sgFinal =
                 quad
-                |> Sg.effect [ Shaders.tonemapEffect ]
+                |> Sg.effect [ LuiShaders.tonemapEffect ]
                 |> Sg.uniform "SceneTexture" sceneTex
                 |> Sg.uniform "LumTexture" lumTex
                 |> Sg.uniform "ExposureMode" exposureMode
@@ -307,7 +307,12 @@ module Sg =
     let rand = RandomSystem()
     let ra() = (rand.UniformDouble() * 2.0 - 1.0) * Constant.Pi
     let sg (m : AdaptiveModel) (cv : ClientValues) =
-        let sceneSg =
+        let shadowDepthCell = cval Unchecked.defaultof<IAdaptiveResource<IBackendTexture>>
+        let sceneSgCell = cval Sg.empty
+        let shadowDepth = shadowDepthCell |> AdaptiveResource.bind (fun r -> r)
+        
+        let sunPos = (m.geoInfo |> AVal.map (_.SunPosition >> (fun struct(s, _) -> Sky.V3dFromPhiTheta(s.Phi, s.Theta) * 100.0)))
+        let sceneSgNoShader =
             let bs =
                 [
                     for x in -2..2 do
@@ -325,20 +330,81 @@ module Sg =
                         b |> Sg.rotate (ra()) (ra()) (ra())
                     else
                         b
-                ) |> List.append [
+                )
+                |> List.append [
                     yield
                         Sg.box' C4b.VRVisGreen (Box3d.FromCenterAndSize(V3d.OON*4.0,V3d(30.0,30.0,1.0)))
                 ]
             Sg.ofList bs 
+            |> Sg.uniform "LightLocation" sunPos
+            |> Sg.uniform' "HasSpecularColorTexture" false
+            |> Sg.texture "SpecularColorTexture" DefaultTextures.checkerboard
+            
+        let lightView =
+            sunPos |> AVal.map (fun sp ->
+                let dir = Vec.normalize sp
+                Trafo3d.FromNormalFrame(V3d.Zero, dir)
+            )
+        
+        let sceneBounds =
+            sceneSgCell |> AVal.bind (fun sceneSg ->
+                Aardvark.SceneGraph.Semantics.BoundingBoxes.Semantic.globalBoundingBox Ag.Scope.Root sceneSg
+            )
+            //Box3d.FromCenterAndSize(V3d.Zero, 8.0 * V3d.III) |> AVal.constant
+            //sunPos |> AVal.map (fun sp -> CameraView.lookAt sp V3d.Zero V3d.OOI |> CameraView.viewTrafo)
+        let lightProj =
+            (lightView, sceneBounds) ||> AVal.map2 (fun view bounds ->
+                let bb = bounds.ComputeCorners() |> Array.map (fun p -> view.Forward.TransformPos p) |> Box3d
+                Frustum.ortho bb |> Frustum.projTrafo
+            )
+            //Frustum.perspective 20.0 10.0 1000.0 1.0 |> Frustum.projTrafo |> AVal.constant
+        let lightViewProj = (lightView,lightProj) ||> AVal.map2 (*)
+        let sceneSgNormal =
+            sceneSgNoShader
             |> Sg.shader {
                 do! DefaultSurfaces.trafo
                 do! DefaultSurfaces.vertexColor
                 do! DefaultSurfaces.lighting false
+                do! Shaders.shadowShader
             }
-            |> Sg.uniform "LightLocation" (m.geoInfo |> AVal.map (_.SunPosition >> (fun struct(s, _) -> Sky.V3dFromPhiTheta(s.Phi, s.Theta) * 1000.0)))
-            |> Sg.uniform' "HasSpecularColorTexture" false
-            |> Sg.texture "SpecularColorTexture" DefaultTextures.checkerboard
+            |> Sg.texture "ShadowDepth" shadowDepth
+            |> Sg.uniform "LightViewProj" lightViewProj
+            |> Sg.viewTrafo cv.viewTrafo
+            |> Sg.projTrafo cv.projTrafo
             
+        let shadowMapSize = V2i(2048, 2048) |> AVal.constant
+        let signature = 
+           cv.runtime.CreateFramebufferSignature [
+               DefaultSemantic.DepthStencil, TextureFormat.DepthComponent32
+           ]
+        let shadowDepthTex =
+            let shadowRos =
+                let cc = FShade.Effect.ofFunction <| DefaultSurfaces.constantColor C4f.White
+                let objs = Aardvark.SceneGraph.Semantics.RenderObjectSemantics.Semantic.renderObjects Ag.Scope.Root sceneSgNormal
+                objs |> ASet.map (fun ro ->
+                    match ro with
+                    | :? RenderObject as ro ->
+                        let nro = RenderObject.Clone(ro)
+                        match nro.Surface with
+                        | Surface.Effect old -> 
+                            nro.Surface <- Surface.Effect (FShade.Effect.compose [old; cc])
+                            nro.Uniforms <-
+                                UniformProvider.union
+                                    (UniformProvider.ofList [
+                                        "ViewTrafo", lightView :> IAdaptiveValue
+                                        "ProjTrafo", lightProj
+                                    ])
+                                    nro.Uniforms
+                            nro :> IRenderObject
+                        | _ -> nro :> IRenderObject
+                    | _ -> ro
+                )
+            cv.runtime.CompileRender(signature, shadowRos)
+            |> RenderTask.renderToDepthWithClear shadowMapSize (clear {depth 1.0; stencil 0})
+        transact (fun _ ->
+            shadowDepthCell.Value <- shadowDepthTex
+            sceneSgCell.Value <- sceneSgNormal    
+        )
         let viewTrafo = m.cameraState.view |> AVal.map CameraView.viewTrafo
             
         let skySg =
@@ -359,7 +425,20 @@ module Sg =
                 m.exposure
                 m.key
                 
+        // let shadowDebugSg =
+        //     Sg.fullScreenQuad
+        //     |> Sg.shader {
+        //         do! DefaultSurfaces.trafo
+        //         do! Shaders.shadowDebug
+        //     }
+        //     |> Sg.texture "ShadowDepth" shadowDepth
+        //     |> Sg.scale 0.5
+        //     |> Sg.translate 0.5 0.5 0.0
+        //     |> Sg.viewTrafo' Trafo3d.Identity
+        //     |> Sg.projTrafo' Trafo3d.Identity
+                
         Sg.ofList [
-            sceneSg
+            sceneSgNormal
             skySg
+            //shadowDebugSg
         ]

@@ -31,6 +31,7 @@ module Main =
             width 1024
             height 768
             url "http://localhost:4321/"
+            debug true
         }
 
         0

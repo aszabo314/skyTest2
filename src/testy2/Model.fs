@@ -75,7 +75,7 @@ module Model =
                 gpsLat = 48.20849
                 gpsLong = 16.37208
                 timeZone = 2
-                time = DateTime(2011, 7, 11, 12,0,0)
+                time = DateTime(2011, 7, 11, 8,0,0)
             }
             exposureMode = ExposureMode.MiddleGray
             exposure = 1.0
