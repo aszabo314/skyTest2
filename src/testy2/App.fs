@@ -13,10 +13,7 @@ type Message =
     | CameraMessage of FreeFlyController.Message
     | SetDateTime of DateTime
     | Nop
-
 module App =
-
-
     let update (m : Model) (msg : Message) =
         match msg with
         | Nop ->
@@ -25,7 +22,6 @@ module App =
             { m with geoInfo.time = t }
         | CameraMessage msg ->
             { m with cameraState = FreeFlyController.update m.cameraState msg }
-
     let view (m : AdaptiveModel) =
         let frustum =
             Frustum.perspective 90.0 0.1 500.0 1.0 |> AVal.constant
@@ -40,6 +36,12 @@ module App =
                 RenderControlConfig.standard
                 (fun cv -> Sg.sg m cv)
 
+        let statustext =
+            m.geoInfo |> AVal.map (fun gi ->
+                    let t = gi.time
+                    sprintf "Time: %A" t 
+                )
+        
         let mutable down = false
         body [] [
             render
@@ -54,42 +56,29 @@ module App =
                             let x = (1.0 + (r.X % 1.0)) % 1.0
                             let y = (1.0 + (r.Y % 1.0)) % 1.0
                             V2d(x, y)
-                        
-                        
                         let date =
                             DateTime(2021, 1, 1, 0,0,0) +
-                            TimeSpan.FromDays(365.0 * r.X + r.Y) 
-                       
-                        
-                        
+                            TimeSpan.FromDays(floor (365.0 * r.X)) +
+                            TimeSpan.FromSeconds(floor (24.0 * 60.0 * 60.0 * r.Y))
                         SetDateTime date
                     else
                         Nop
                 )
                 
-                
-                
             ] [
                 let att =
                     m.geoInfo |> AMap.bind (fun gi ->
                         let t = gi.time
-                        
-                        
-                        
                         let timeOfDay = t - DateTime(t.Year, t.Month, t.Day, 0,0,0) 
                         let y = timeOfDay.TotalSeconds / (24.0 * 60.0 * 60.0)
-                        
                         let timeOfYear = t - DateTime(t.Year, 1, 1, 0,0,0) 
                         let x = timeOfYear.TotalDays / 365.0
-                        
-                        
                         AMap.ofList [
-                            
                             style $"pointer-events: none; top: %.3f{y * 100.0}%%; left: %.3f{x * 100.0}%%; width: 10px; height: 10px; background: rgba(255,0,0,0.5); position: absolute;"
                         ]
                     ) |> AttributeMap.ofAMap
-                
                 Incremental.div att (AList.empty)
+                div [style "pointer-events:none; user-select:none"] [Incremental.text statustext]
             ]
         ]
 
